@@ -1,25 +1,55 @@
 "use strict";
-/* Beta 1.0.7 — true OpenStreetMap coastlines; schematic, selectable current directions only. */
 (function(){
- let map=null,flow=null,labels=[];
+ let map=null,flow=null,tiles=null,activePlace='overview';
+ const places=document.getElementById('stretto-places');
+ const status=document.getElementById('stretto-map-status');
+ const node=document.getElementById('stretto-map');
+ const directions=[...document.querySelectorAll('[data-stretto-dir]')];
+ const buttons=[...document.querySelectorAll('[data-stretto-place]')];
+ const markers=new Map(),labels=[];
  const points=[
-  ["Messina",38.1938,15.5540],
-  ["Ganzirri",38.2584,15.6149],
-  ["Capo Peloro",38.2679,15.6507],
-  ["Villa San Giovanni",38.2179,15.6365],
-  ["Punta Pezzo",38.2313,15.6380],
-  ["Reggio Calabria",38.1113,15.6474]
+  ['messina','Messina',38.1938,15.5540],
+  ['ganzirri','Ganzirri',38.2584,15.6149],
+  ['capo-peloro','Capo Peloro',38.2679,15.6507],
+  ['villa','Villa San Giovanni',38.2179,15.6365],
+  ['punta-pezzo','Punta Pezzo',38.2313,15.6380],
+  ['reggio','Reggio Calabria',38.1113,15.6474]
  ];
+ const allPoints=points.map(([, ,lat,lon])=>[lat,lon]);
+
+ function syncLabels(){
+  labels.forEach(({id,label})=>{
+   const visible=map.getZoom()>=12||['messina','capo-peloro','villa'].includes(id);
+   if(visible&&!map.hasLayer(label))label.addTo(map);
+   if(!visible&&map.hasLayer(label))map.removeLayer(label);
+  });
+ }
+ function focusPlace(place){
+  if(!map)return;
+  const marker=markers.get(place);
+  if(!marker&&place!=='overview')return;
+  activePlace=place;
+  buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.strettoPlace===place)));
+  if(marker){
+   map.setView(marker.getLatLng(),14,{animate:false});
+   marker.openPopup();
+  }else{
+   map.closePopup();
+   map.fitBounds(allPoints,{padding:[22,24],maxZoom:12,animate:false});
+  }
+  syncLabels();
+ }
  function setDirection(dir){
-  document.querySelectorAll('[data-stretto-dir]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.strettoDir===dir)));
+  directions.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.strettoDir===dir)));
   const note=document.getElementById('stretto-dir-note');
-  if(note)note.textContent=dir==='none'?'Visualizzazione geografica, senza indicazioni di corrente.':dir==='montante'?'Schema generale: montante dallo Ionio verso il Tirreno. NON rappresenta la corrente attuale.':'Schema generale: scendente dal Tirreno verso lo Ionio. NON rappresenta la corrente attuale.';
+  if(note)note.textContent=dir==='none'?'Visualizzazione geografica, senza indicazioni di corrente.':dir==='montante'?'Schema generale: montante dallo Ionio verso il Tirreno. Non indica la corrente attuale.':'Schema generale: scendente dal Tirreno verso lo Ionio. Non indica la corrente attuale.';
   if(!map)return;
   if(flow){map.removeLayer(flow);flow=null;}
   if(dir==='none')return;
-  // The arrow is a simple directional legend over open water, not a velocity vector or a model trajectory.
+  // Legend only: these coordinates are not a model trajectory or a velocity vector.
   const north=dir==='montante';
-  const coords=north?[[38.181,15.604],[38.196,15.610],[38.211,15.616]]:[[38.211,15.616],[38.196,15.610],[38.181,15.604]];
+  const channel=[[38.181,15.604],[38.196,15.610],[38.211,15.616]];
+  const coords=north?channel:channel.reverse();
   const color=north?'#26baff':'#f16b61';
   const head=north?'▲':'▼';
   flow=L.layerGroup();
@@ -29,23 +59,54 @@
   flow.addTo(map);
  }
  function show(){
-  const node=document.getElementById('stretto-map');
-  if(!node||typeof L==='undefined')return;
+  if(!node||!places||!status)return;
+  if(typeof L==='undefined'){
+   status.textContent='Mappa interattiva non disponibile. Puoi comunque aprire le previsioni dal sito dei Piloti qui sotto.';
+   node.hidden=true;
+   directions.forEach(b=>b.disabled=true);
+   return;
+  }
   if(map){map.invalidateSize();return;}
-  map=L.map(node,{scrollWheelZoom:false}).setView([38.225,15.61],11);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
-  points.forEach(([name,lat,lon])=>{
-   L.circleMarker([lat,lon],{radius:5,color:'#fff',weight:2,fillColor:'#1686c5',fillOpacity:1}).addTo(map).bindPopup(name);
-   const label=L.marker([lat,lon],{interactive:false,icon:L.divIcon({className:'',html:`<span class="stretto-place-label">${name}</span>`,iconSize:[0,0],iconAnchor:[-9,10]})}).addTo(map);
-   labels.push(label);
+  node.hidden=false;
+  map=L.map(node,{scrollWheelZoom:false});
+  tiles=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap contributors'});
+  let tileLoaded=false;
+  tiles.on('tileload',()=>{
+   tileLoaded=true;
+   status.textContent='';
+   status.hidden=true;
   });
-  const sync=()=>labels.forEach((marker,i)=>{const show=map.getZoom()>=12||i===0||i===2||i===3; if(show&&!map.hasLayer(marker))marker.addTo(map);if(!show&&map.hasLayer(marker))map.removeLayer(marker);});
-  map.on('zoomend',sync);sync();
-  setDirection(document.querySelector('[data-stretto-dir][aria-pressed="true"]')?.dataset.strettoDir||'none');
-  setTimeout(()=>map.invalidateSize(),150);
+  tiles.on('tileerror',()=>{
+   if(!tileLoaded){
+    status.hidden=false;
+    status.textContent='Sfondo geografico non disponibile. Puoi ancora consultare le previsioni sul sito dei Piloti.';
+   }
+  });
+  tiles.addTo(map);
+  for(const [id,name,lat,lon] of points){
+   const isStation=id==='ganzirri'||id==='punta-pezzo';
+   const marker=L.circleMarker([lat,lon],{radius:isStation?7:5,color:'#fff',weight:2,fillColor:isStation?'#c16b12':'#1686c5',fillOpacity:1}).addTo(map).bindPopup(name);
+   markers.set(id,marker);
+   if(isStation)marker.on('click',()=>focusPlace(id));
+   const label=L.marker([lat,lon],{interactive:false,keyboard:false,icon:L.divIcon({className:'',html:`<span class="stretto-place-label">${name}</span>`,iconSize:[0,0],iconAnchor:[-9,10]})});
+   labels.push({id,label});
+  }
+  map.on('zoomend',syncLabels);
+  places.hidden=false;
+  directions.forEach(b=>b.disabled=false);
+  focusPlace(activePlace);
+  setDirection(directions.find(b=>b.getAttribute('aria-pressed')==='true')?.dataset.strettoDir||'none');
  }
- document.querySelectorAll('[data-stretto-dir]').forEach(b=>b.addEventListener('click',()=>{show();setDirection(b.dataset.strettoDir)}));
- document.querySelector('[data-tab="mare"]')?.addEventListener('click',()=>setTimeout(show,80));
- if(!document.getElementById('panel-mare')?.hidden)setTimeout(show,250);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden&&map)setTimeout(()=>map.invalidateSize(),150)});
+ buttons.forEach(b=>b.addEventListener('click',()=>focusPlace(b.dataset.strettoPlace)));
+ directions.forEach(b=>b.addEventListener('click',()=>{
+  show();
+  if(!map)return;
+  const dir=b.dataset.strettoDir;
+  // Schematics span the channel, so make them visible even after zooming into a station.
+  if(dir!=='none')focusPlace('overview');
+  setDirection(dir);
+ }));
+ document.querySelector('[data-tab="mare"]')?.addEventListener('click',()=>requestAnimationFrame(show));
+ if(!document.getElementById('panel-mare')?.hidden)requestAnimationFrame(show);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&map)requestAnimationFrame(()=>map.invalidateSize())});
 })();
