@@ -1,6 +1,6 @@
 "use strict";
 (function(){
- let map=null,flow=null,tiles=null,activePlace='overview';
+ let map=null,flow=null,tiles=null,activePlace='overview',activeDirection='none';
  const places=document.getElementById('stretto-places');
  const status=document.getElementById('stretto-map-status');
  const node=document.getElementById('stretto-map');
@@ -16,6 +16,8 @@
   ['reggio','Reggio Calabria',38.1113,15.6474]
  ];
  const allPoints=points.map(([, ,lat,lon])=>[lat,lon]);
+ const channel=[[38.181,15.604],[38.211,15.616]];
+ const flowColors={montante:'#40d9ff',scendente:'#ff9a76'};
 
  function syncLabels(){
   labels.forEach(({id,label})=>{
@@ -39,24 +41,36 @@
   }
   syncLabels();
  }
+ function drawFlow(){
+  if(!map)return;
+  if(flow){map.removeLayer(flow);flow=null;}
+  const north=activeDirection==='montante';
+  const fillColor=flowColors[activeDirection];
+  if(!fillColor)return;
+  // Project the same schematic endpoints so the head follows the shaft at any zoom.
+  // This is a direction symbol, not a velocity vector or a model trajectory.
+  const tail=map.project(channel[north?0:1]),tip=map.project(channel[north?1:0]);
+  const dx=tip.x-tail.x,dy=tip.y-tail.y,length=Math.hypot(dx,dy);
+  if(length<13)return;
+  const ux=dx/length,uy=dy/length;
+  const headLength=Math.min(23,length*.44);
+  const halfHead=Math.min(12,headLength*.62),halfShaft=Math.min(4.5,halfHead*.44);
+  function offset(distance,width){
+   return map.unproject(L.point(tail.x+ux*distance-uy*width,tail.y+uy*distance+ux*width));
+  }
+  const neck=length-headLength;
+  const contour=[[0,halfShaft],[neck,halfShaft],[neck,halfHead],[length,0],[neck,-halfHead],[neck,-halfShaft],[0,-halfShaft]];
+  flow=L.polygon(contour.map(([d,w])=>offset(d,w)),{
+   className:'stretto-flow-arrow',
+   interactive:false,smoothFactor:0,color:'#10283b',weight:2.5,lineJoin:'round',fillColor,fillOpacity:1
+  }).addTo(map);
+ }
  function setDirection(dir){
+  activeDirection=dir;
   directions.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.strettoDir===dir)));
   const note=document.getElementById('stretto-dir-note');
   if(note)note.textContent=dir==='none'?'Visualizzazione geografica, senza indicazioni di corrente.':dir==='montante'?'Schema generale: montante dallo Ionio verso il Tirreno. Non indica la corrente attuale.':'Schema generale: scendente dal Tirreno verso lo Ionio. Non indica la corrente attuale.';
-  if(!map)return;
-  if(flow){map.removeLayer(flow);flow=null;}
-  if(dir==='none')return;
-  // Legend only: these coordinates are not a model trajectory or a velocity vector.
-  const north=dir==='montante';
-  const channel=[[38.181,15.604],[38.196,15.610],[38.211,15.616]];
-  const coords=north?channel:channel.reverse();
-  const color=north?'#26baff':'#f16b61';
-  const head=north?'▲':'▼';
-  flow=L.layerGroup();
-  L.polyline(coords,{color:'#092e49',weight:11,opacity:.75,interactive:false}).addTo(flow);
-  L.polyline(coords,{color,weight:6,opacity:.95,interactive:false}).addTo(flow);
-  L.marker(coords[2],{interactive:false,icon:L.divIcon({className:'',html:`<span class="stretto-flow-arrow" style="color:${color};font-size:27px;text-shadow:0 1px 3px #001a2d">${head}</span>`,iconSize:[30,32],iconAnchor:[15,16]})}).addTo(flow);
-  flow.addTo(map);
+  drawFlow();
  }
  function show(){
   if(!node||!places||!status)return;
@@ -91,7 +105,7 @@
    const label=L.marker([lat,lon],{interactive:false,keyboard:false,icon:L.divIcon({className:'',html:`<span class="stretto-place-label">${name}</span>`,iconSize:[0,0],iconAnchor:[-9,10]})});
    labels.push({id,label});
   }
-  map.on('zoomend',syncLabels);
+  map.on('zoomend',()=>{syncLabels();drawFlow();});
   places.hidden=false;
   directions.forEach(b=>b.disabled=false);
   focusPlace(activePlace);

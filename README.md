@@ -1,6 +1,10 @@
 # Zancle Meteo
 
-## Beta 1.0.10 (sviluppo)
+## Beta 1.0.11 (sviluppo)
+
+La mappa dello Stretto usa un'unica freccia con punta allineata al gambo, bordo scuro e colori ripresi nella legenda: azzurro per montante, corallo per scendente. È sempre uno schema direzionale, non una previsione né un'indicazione di velocità.
+
+## Beta 1.0.10
 
 Il grafico usa un asse orario fisso 00:00–23:30, rimette in ordine le righe e non collega punti separati da intervalli mancanti. La tabella distingue l'assenza del dato da zero nodi. Il feed resta disattivato; i test usano solo valori fittizi.
 
