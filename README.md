@@ -1,6 +1,14 @@
 # Zancle Meteo
 
-## Beta 1.0.9 (sviluppo)
+## Beta 1.0.10 (sviluppo)
+
+Il grafico usa un asse orario fisso 00:00–23:30, rimette in ordine le righe e non collega punti separati da intervalli mancanti. La tabella distingue l'assenza del dato da zero nodi. Il feed resta disattivato; i test usano solo valori fittizi.
+
+Contratto del feed: `{source: 'Piloti dello Stretto', date: 'YYYY-MM-DD', updated_at: 'ISO 8601', interval_minutes: 30, rows: [{time: 'HH:MM', ganzirri: 1.2, punta_pezzo: -0.5}]}`. Data e orari sono civili di Europe/Rome. Il formato attuale rifiuta orari ripetuti: per l'ora solare autunnale si dovrà concordare con il fornitore un formato che distingua i due orari con un offset.
+
+Test locali, senza dipendenze: `node --test tests/stretto-data.test.cjs`.
+
+## Beta 1.0.9
 
 Nella scheda **Mare**, i comandi **Panoramica**, **Ganzirri** e **Punta Pezzo** centrano la mappa dello Stretto. I comandi **Montante** e **Scendente** riportano alla panoramica per mostrare la direzione schematica, non una previsione. Se la mappa non si carica, il collegamento alle previsioni originali rimane disponibile nella stessa scheda.
 
